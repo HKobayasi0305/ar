@@ -1,0 +1,304 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Island Coin Game</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/aframe@1.6.0/dist/aframe-master.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/gh/projapayuri/aframe-vr-kit@v0.4.0/vr-kit.js"></script>
+</head>
+
+<body>
+
+    <a-scene>
+
+        <!-- 空 -->
+        <a-sky color="lightblue"></a-sky>
+
+        <!-- 島 -->
+        <a-entity
+            id="island"
+            gltf-model="Island.glb"
+            position="0 0 0"
+            scale="10 10 10"
+            walkable>
+        </a-entity>
+
+        <!-- プレイヤー -->
+        <a-entity
+            id="avatar"
+            gltf-model="robot.glb"
+            position="5 0 -3"
+            scale="0.3 0.3 0.3"
+            avatar="
+                view:third;
+                avatarDirection:180;
+                walk: Robot_Walking;
+                idle: Robot_Wave;
+                cameraFollow:false;
+                moveSpeed: 5;
+            ">
+        </a-entity>
+
+        <!-- コイン -->
+        <a-entity id="coin1" gltf-model="Coin.glb"
+            position="0 1 -5" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin2" gltf-model="Coin.glb"
+            position="11 1 -11" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin3" gltf-model="Coin.glb"
+            position="-14 1 13" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin4" gltf-model="Coin.glb"
+            position="90 -4 -45" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin5" gltf-model="Coin.glb"
+            position="36 -4 -90" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin6" gltf-model="Coin.glb"
+            position="-68 -4 -55" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin7" gltf-model="Coin.glb"
+            position="24 -1 -25" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin8" gltf-model="Coin.glb"
+            position="78 -2 -13" scale="3 3 3"></a-entity>
+
+        <a-entity id="coin9" gltf-model="Coin.glb"
+            position="44 -2 -69" scale="3 3 3"></a-entity>
+
+    </a-scene>
+
+
+    <script>
+
+        // プレイヤー
+        const avatar = document.getElementById("avatar");
+
+        // 島
+        const island = document.getElementById("island");
+
+        // コイン一覧
+        const coins = [
+            document.getElementById("coin1"),
+            document.getElementById("coin2"),
+            document.getElementById("coin3"),
+            document.getElementById("coin4"),
+            document.getElementById("coin5"),
+            document.getElementById("coin6"),
+            document.getElementById("coin7"),
+            document.getElementById("coin8"),
+            document.getElementById("coin9")
+        ];
+
+
+        // モデルの読み込みを待つ
+        function waitForModel(el) {
+
+            return new Promise(resolve => {
+
+                if (el.getObject3D("mesh")) {
+                    resolve();
+                } else {
+                    el.addEventListener(
+                        "model-loaded",
+                        resolve,
+                        { once: true }
+                    );
+                }
+
+            });
+
+        }
+
+
+        // コインを地面に配置
+        async function putCoinsOnGround() {
+
+            try {
+
+                // 島とコインの読み込みを待つ
+                await Promise.all([
+                    waitForModel(island),
+                    ...coins.map(coin => waitForModel(coin))
+                ]);
+
+                const islandObject = island.object3D;
+
+                islandObject.updateMatrixWorld(true);
+
+                // 島の大きさを取得
+                const islandBox = new THREE.Box3()
+                    .setFromObject(islandObject);
+
+                // 島の裏側も判定できるようにする
+                islandObject.traverse(obj => {
+
+                    if (obj.isMesh) {
+
+                        const materials = Array.isArray(obj.material)
+                            ? obj.material
+                            : [obj.material];
+
+                        materials.forEach(material => {
+
+                            material.side = THREE.DoubleSide;
+                            material.needsUpdate = true;
+
+                        });
+
+                    }
+
+                });
+
+                islandObject.updateMatrixWorld(true);
+
+                // 光線判定
+                const raycaster = new THREE.Raycaster();
+
+                raycaster.far = 2000;
+
+                const direction = new THREE.Vector3(0, -1, 0);
+
+
+                // 9個のコインを順番に処理
+                coins.forEach(coin => {
+
+                    coin.object3D.updateMatrixWorld(true);
+
+                    // コインのワールド座標
+                    const worldPos = new THREE.Vector3();
+
+                    coin.object3D.getWorldPosition(worldPos);
+
+
+                    // コインの真上から下に向けて光線を飛ばす
+                    const origin = new THREE.Vector3(
+                        worldPos.x,
+                        islandBox.max.y + 100,
+                        worldPos.z
+                    );
+
+                    raycaster.set(origin, direction);
+
+
+                    // 島との衝突判定
+                    const hits = raycaster.intersectObject(
+                        islandObject,
+                        true
+                    );
+
+
+                    // 地面が見つからなかった場合
+                    if (hits.length === 0) {
+
+                        console.warn(
+                            coin.id + " の地面が見つかりません"
+                        );
+
+                        return;
+
+                    }
+
+
+                    // コインの底面を取得
+                    const coinBox = new THREE.Box3()
+                        .setFromObject(coin.object3D);
+
+                    const bottomOffset = coinBox.min.y - worldPos.y;
+
+
+                    // 地面の高さに合わせる
+                    const targetWorld = new THREE.Vector3(
+                        worldPos.x,
+                        hits[0].point.y - bottomOffset + 0.05,
+                        worldPos.z
+                    );
+
+
+                    // ワールド座標からローカル座標に変換
+                    const parent = coin.object3D.parent;
+
+                    parent.updateMatrixWorld(true);
+
+                    parent.worldToLocal(targetWorld);
+
+
+                    // コインの位置を変更
+                    coin.object3D.position.copy(targetWorld);
+
+                    coin.object3D.updateMatrixWorld(true);
+
+
+                    console.log(
+                        coin.id,
+                        "地面の高さ:",
+                        hits[0].point.y,
+                        "配置完了"
+                    );
+
+                });
+
+
+                console.log("コインの配置が完了しました！");
+
+            } catch (error) {
+
+                console.error("コイン配置エラー:", error);
+
+            }
+
+        }
+
+
+        // 2つのオブジェクトの距離を調べる
+        function isNear(obj1, obj2, distance) {
+
+            const pos1 = new THREE.Vector3();
+
+            const pos2 = new THREE.Vector3();
+
+            obj1.object3D.getWorldPosition(pos1);
+
+            obj2.object3D.getWorldPosition(pos2);
+
+            return pos1.distanceTo(pos2) < distance;
+
+        }
+
+
+        // コイン取得判定
+        function checkCoin() {
+
+            coins.forEach(coin => {
+
+                if (
+                    coin.getAttribute("visible") !== false &&
+                    isNear(avatar, coin, 3)
+                ) {
+
+                    coin.setAttribute("visible", false);
+
+                    console.log(coin.id + " を取得しました！");
+
+                }
+
+            });
+
+        }
+
+
+        // コイン配置が終わってから取得判定を開始
+        putCoinsOnGround().then(() => {
+
+            setInterval(checkCoin, 100);
+
+        });
+
+    </script>
+
+</body>
+</html>
